@@ -1,5 +1,5 @@
 import { createWorld, WORLD_PRESETS, getWorldStats, getTile, paintTile, eraseTile, canPaintTile, isWalkable, TILE_TYPES, getWorldRules } from './world.js';
-import { createSimulation, resetSimulation, stepSimulation, addRabbit, addWolf, addRain, addBloom, addSanctuary, addWildfire, cancelPowersAt, recoverHabitatAt, addEvent, serializeSimulation, hydrateSimulation, getHabitatPreferenceLabel } from './simulation.js';
+import { createSimulation, resetSimulation, stepSimulation, addRabbit, addWolf, addRain, addBloom, addSanctuary, addWildfire, cancelPowersAt, recoverHabitatAt, addEvent, serializeSimulation, hydrateSimulation, getHabitatPreferenceLabel, getSeasonForTime } from './simulation.js';
 import { setupCanvas, render } from './renderer.js';
 import { getEntityRenderPos, getRabbitStatus, getWolfStatus, resetRabbitIds, resetWolfIds } from './entities.js';
 import { loadPrefs, savePrefs, saveSlot, loadSlot, listSlots, deleteSlot } from './storage.js';
@@ -47,6 +47,7 @@ const closeInspectorBtn = el('closeInspectorBtn');
 const worldNameInput = el('worldNameInput');
 const worldNameDisplay = el('worldNameDisplay');
 const simTimeEl = el('simTime');
+const simSeasonEl = el('simSeason');
 const simStatusEl = el('simStatus');
 const worldSizeEl = el('worldSize');
 const brushInfo = el('brushInfo');
@@ -562,6 +563,9 @@ function updateStatsOnly() {
   worldNameDisplay.textContent = currentWorldName();
   worldSizeEl.textContent = `${sim.world.width} × ${sim.world.height}`;
   simTimeEl.textContent = formatTime(sim.time);
+  const season = sim.season || getSeasonForTime(sim.time);
+  simSeasonEl.textContent = `${season.name}`;
+  simSeasonEl.title = `Grass regrowth x${season.regrowMult}, hunger x${season.hungerMult}`;
   statEls.rabbits.textContent = String(sim.rabbits.length);
   statEls.wolves.textContent = String(sim.wolves.length);
   statEls.grass.textContent = String(wstats.grass);

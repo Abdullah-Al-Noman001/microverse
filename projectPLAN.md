@@ -127,7 +127,7 @@ Each numbered item is intended to be a small build step. Finish and play with on
 - [x] **17. Habitat preference.** Give rabbits and wolves a small number of preferred conditions and make those preferences affect movement and survival. Implemented 2026-11-30: rabbits prefer grassy cover near bushes/trees and avoid exposed dirt; wolves prefer open grass/dirt and avoid water/tight obstacles. Preferences bias movement/wandering/step choice and mildly affect hunger/energy drain; inspector shows habitat preference. Browser verification still recommended.
 - [x] **18. Place-based memory.** Let an animal remember one useful or dangerous location, such as a reliable food patch or recent predator encounter. Implemented 2026-11-30: rabbits remember a recent food patch or danger location, wolves remember a recent hunt location; memory decays over time, influences movement decisions, is shown in inspector, and is serialized in saves. Browser verification still recommended.
 - [x] **19. Group behavior.** Add simple clustering or shared alert behavior to rabbits, so a predator sighting can affect nearby animals. Implemented 2026-11-30: rabbits share danger memory with nearby rabbits on predator sighting and gain mild social clustering in movement/wander decisions. Browser verification still recommended.
-- [ ] **20. Seasonal pressure.** Add a slow seasonal cycle that changes grass growth and habitat conditions, with a clear on-screen season indicator.
+- [x] **20. Seasonal pressure.** Add a slow seasonal cycle that changes grass growth and habitat conditions, with a clear on-screen season indicator. Implemented 2026-11-30: 90s Spring/Summer/Autumn/Winter cycle affects grass regrowth and animal hunger; season change logged and shown in world meta with effect tooltip. Browser verification still recommended.
 - [ ] **21. Migration.** When local food becomes scarce, let groups gradually move toward better habitat instead of waiting in place to die.
 - [ ] **22. Habitat recovery.** Add a recovery timeline for disturbed terrain so the world can visibly heal after a harsh event.
 - [ ] **23. A supporting species.** Add a pollinator or seed-carrying animal that changes plant distribution and gives the food web another relationship.
@@ -178,7 +178,7 @@ Each numbered item is intended to be a small build step. Finish and play with on
 ## Exact next steps
 
 1. Browser-check nature powers (items 10-16) visuals/feel: overlays/timers, overlapping effects, wildfire/recovery behavior, Calm/Recover usability.
-2. Build **item 20 (Seasonal pressure)**: add a slow seasonal cycle affecting grass growth and habitat conditions, with clear season indicator.
+2. Build **item 21 (Migration)**: when local food becomes scarce, let groups gradually move toward better habitat instead of waiting in place to die.
 3. Address item 45 (any-screen support) early as UI/layout work evolves.
 
 After Phase 1, continue to the Rain power in Phase 2. Build it as a chain of small pieces: power selection and target footprint → temporary rain state with duration → grass regrowth effect → visible rain feedback and event note → playtest the rain → grass → rabbit response. Do not bundle every future power into the first implementation.

@@ -314,12 +314,12 @@ export function isTileInRain(x, y, rains) {
   return false;
 }
 
-export function updateGrassRegrowth(world, dt, onRegrow = null, rains = null) {
+export function updateGrassRegrowth(world, dt, onRegrow = null, rains = null, seasonMult = 1) {
   let regrown = 0;
   for (let y = 0; y < world.height; y++) {
     for (let x = 0; x < world.width; x++) {
       if (world.tiles[y][x] !== TILE_TYPES.DIRT) continue;
-      const boost = isTileInRain(x, y, rains) ? 3 : 1;
+      const boost = (isTileInRain(x, y, rains) ? 3 : 1) * (Number(seasonMult) || 1);
       world.regrowTimers[y][x] -= dt * boost;
       if (world.regrowTimers[y][x] <= 0) {
         world.tiles[y][x] = TILE_TYPES.GRASS;

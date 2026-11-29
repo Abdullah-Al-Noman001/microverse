@@ -4,11 +4,23 @@ import { createRabbit, createWolf, RABBIT_CONFIG, WOLF_CONFIG, getEntityRenderPo
 const MAX_EVENTS = 120;
 const MAX_HISTORY = 240;
 const HISTORY_INTERVAL = 1.0;
+const SEASON_LENGTH = 90;
+const SEASONS = [
+  { id: 'spring', name: 'Spring', regrowMult: 1.25, hungerMult: 0.95 },
+  { id: 'summer', name: 'Summer', regrowMult: 1, hungerMult: 1 },
+  { id: 'autumn', name: 'Autumn', regrowMult: 0.8, hungerMult: 1.1 },
+  { id: 'winter', name: 'Winter', regrowMult: 0.55, hungerMult: 1.2 }
+];
 export const RAIN_CONFIG = { duration: 12, brushSize: 3, shape: 'round' };
 export const BLOOM_CONFIG = { duration: 18, brushSize: 3, shape: 'round' };
 export const SANCTUARY_CONFIG = { duration: 24, brushSize: 3, shape: 'round' };
 export const WILDFIRE_CONFIG = { duration: 8, brushSize: 3, shape: 'round', damagePerSec: 22, spreadDelay: 0.35 };
 export const RECOVERY_CONFIG = { brushSize: 3, shape: 'round', regrowBoost: 1.5 };
+
+export function getSeasonForTime(time) {
+  const idx = Math.floor(Math.max(0, time) / SEASON_LENGTH) % SEASONS.length;
+  return { ...SEASONS[idx], index: idx, length: SEASON_LENGTH };
+}
 
 export function createSimulation(world, options = {}) {
   const rabbits = options.initialRabbits ?? spawnInitialRabbits(world);
@@ -27,6 +39,7 @@ export function createSimulation(world, options = {}) {
       successfulHunts: 0
     },
     time: 0,
+    season: getSeasonForTime(0),
     events: [],
     history: [],
     _historyTimer: 0,
@@ -54,6 +67,7 @@ export function resetSimulation(sim) {
   sim.stats.wolfBirths = 0; sim.stats.wolfDeaths = 0;
   sim.stats.successfulHunts = 0;
   sim.time = 0;
+  sim.season = getSeasonForTime(0);
   sim.events.length = 0; sim._eventSeq = 1;
   sim.history.length = 0; sim._historyTimer = 0;
   sim._regrowBatch = 0; sim._regrowFlush = 0;
@@ -117,14 +131,17 @@ function spawnInitialWolves(world, rabbits) {
 }
 
 export function stepSimulation(sim, dt) {
+  const prevSeason = sim.season?.id;
   sim.time += dt;
+  sim.season = getSeasonForTime(sim.time);
+  if (prevSeason && sim.season.id !== prevSeason) addEvent(sim, 'world', `Season changed to ${sim.season.name}.`);
   updateRains(sim, dt);
   updateBlooms(sim, dt);
   updateSanctuaries(sim, dt);
   updateWildfires(sim, dt);
 
   sim._regrowBatch = 0;
-  updateGrassRegrowth(sim.world, dt, () => { sim._regrowBatch++; }, sim.rains);
+  updateGrassRegrowth(sim.world, dt, () => { sim._regrowBatch++; }, sim.rains, sim.season.regrowMult);
   if (sim._regrowBatch > 0) {
     sim._regrowFlush += sim._regrowBatch;
   }
@@ -179,7 +196,8 @@ function updateRabbit(rabbit, sim, dt) {
   rabbit.reproductionCooldown = Math.max(0, rabbit.reproductionCooldown - dt);
   decayMemory(rabbit, dt);
   const rabbitHabitat = getHabitatScore('rabbit', world, rabbit.tileX, rabbit.tileY);
-  rabbit.hunger = clamp(rabbit.hunger + rabbit.hungerRate * dt * (rabbitHabitat < 0 ? 1.2 : rabbitHabitat > 1.4 ? 0.92 : 1), 0, RABBIT_CONFIG.maxHunger);
+  const seasonHunger = sim.season?.hungerMult ?? 1;
+  rabbit.hunger = clamp(rabbit.hunger + rabbit.hungerRate * dt * seasonHunger * (rabbitHabitat < 0 ? 1.2 : rabbitHabitat > 1.4 ? 0.92 : 1), 0, RABBIT_CONFIG.maxHunger);
   if (rabbit.hunger > RABBIT_CONFIG.hungerThreshold) {
     rabbit.energy -= RABBIT_CONFIG.energyDrainWhenHungry * dt * (rabbit.hunger / RABBIT_CONFIG.maxHunger) * (rabbitHabitat < 0 ? 1.1 : 1);
   } else {
@@ -265,7 +283,8 @@ function updateWolf(wolf, sim, dt) {
   wolf.huntEffectTimer = Math.max(0, wolf.huntEffectTimer - dt);
   decayMemory(wolf, dt);
   const wolfHabitat = getHabitatScore('wolf', world, wolf.tileX, wolf.tileY);
-  wolf.hunger = clamp(wolf.hunger + wolf.hungerRate * dt * (wolfHabitat < 0.2 ? 1.12 : wolfHabitat > 1.2 ? 0.95 : 1), 0, WOLF_CONFIG.maxHunger);
+  const seasonHunger = sim.season?.hungerMult ?? 1;
+  wolf.hunger = clamp(wolf.hunger + wolf.hungerRate * dt * seasonHunger * (wolfHabitat < 0.2 ? 1.12 : wolfHabitat > 1.2 ? 0.95 : 1), 0, WOLF_CONFIG.maxHunger);
   if (wolf.hunger > WOLF_CONFIG.hungerThreshold) {
     wolf.energy -= WOLF_CONFIG.energyDrainWhenHungry * dt * (wolf.hunger / WOLF_CONFIG.maxHunger) * (wolfHabitat < 0.2 ? 1.08 : 1);
   } else {
@@ -1110,6 +1129,7 @@ export function hydrateSimulation(data) {
     sim.rabbits.reduce((m, e) => Math.max(m, e.id), migrated.idCounters?.rabbit || 0),
     sim.wolves.reduce((m, e) => Math.max(m, e.id), migrated.idCounters?.wolf || 0)
   );
+  sim.season = getSeasonForTime(sim.time);
   sim._rainSeq = sim.rains.reduce((m, r) => Math.max(m, r.id || 0), migrated.idCounters?.rain || 0) + 1;
   sim._bloomSeq = sim.blooms.reduce((m, b) => Math.max(m, b.id || 0), migrated.idCounters?.bloom || 0) + 1;
   sim._sanctuarySeq = sim.sanctuaries.reduce((m, s) => Math.max(m, s.id || 0), migrated.idCounters?.sanctuary || 0) + 1;
