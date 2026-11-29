@@ -55,7 +55,7 @@ const worldTraitListEl = el('worldTraitList');
 const tilePanelEls = { coord: el('tileCoord'), type: el('tileType'), walk: el('tileWalkable'), occ: el('tileOccupant') };
 const creaturePanel = el('creaturePanel');
 const tilePanel = el('tilePanel');
-const insp = { title: el('inspectorTitle'), type: el('inspType'), id: el('inspId'), age: el('inspAge'), energy: el('inspEnergy'), hunger: el('inspHunger'), state: el('inspState'), huntsRow: el('inspHuntsRow'), hunts: el('inspHunts'), habitat: el('inspHabitat'), status: el('inspStatus') };
+const insp = { title: el('inspectorTitle'), type: el('inspType'), id: el('inspId'), age: el('inspAge'), energy: el('inspEnergy'), hunger: el('inspHunger'), state: el('inspState'), huntsRow: el('inspHuntsRow'), hunts: el('inspHunts'), habitat: el('inspHabitat'), memory: el('inspMemory'), status: el('inspStatus') };
 const statEls = { rabbits: el('statRabbits'), wolves: el('statWolves'), grass: el('statGrassAvail'), rBirths: el('statRabbitBirths'), rDeaths: el('statRabbitDeaths'), wBirths: el('statWolfBirths'), wDeaths: el('statWolfDeaths'), hunts: el('statHunts') };
 const eventLogEl = el('eventLog');
 const historyCanvas = el('historyChart');
@@ -548,6 +548,8 @@ function updateInspectors() {
   insp.hunger.textContent = `${Math.min(100,creature.hunger).toFixed(0)} / 100`;
   insp.state.textContent = creature.state;
   insp.habitat.textContent = getHabitatPreferenceLabel(creature.type);
+  const mem = creature.memory && Number(creature.memory.ttl) > 0 ? creature.memory : null;
+  insp.memory.textContent = mem ? `${mem.kind === 'danger' ? 'Danger' : 'Food'} @ ${mem.x},${mem.y}` : 'None';
   if (creature.type === 'wolf') {
     insp.huntsRow.classList.remove('hidden'); insp.hunts.textContent = String(creature.successfulHunts); insp.status.textContent = getWolfStatus(creature);
   } else {

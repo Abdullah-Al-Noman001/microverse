@@ -90,6 +90,7 @@ export function createRabbit(x, y, opts = {}) {
     maxAge: opts.maxAge ?? rand(RABBIT_CONFIG.maxAge * 0.85, RABBIT_CONFIG.maxAge * 1.1),
     eatTimer: opts.eatTimer ?? 0,
     wanderPause: opts.wanderPause ?? rand(0, 1.5),
+    memory: sanitizeMemory(opts.memory),
     animOffset: opts.animOffset ?? Math.random() * Math.PI * 2
   };
 }
@@ -119,6 +120,7 @@ export function createWolf(x, y, opts = {}) {
     targetRabbitId: opts.targetRabbitId ?? null,
     successfulHunts: opts.successfulHunts ?? 0,
     huntEffectTimer: opts.huntEffectTimer ?? 0,
+    memory: sanitizeMemory(opts.memory),
     animOffset: opts.animOffset ?? Math.random() * Math.PI * 2
   };
 }
@@ -160,6 +162,16 @@ export function getWolfStatus(wolf) {
   if (wolf.energy <= 20) return 'weak';
   if (wolf.hunger >= 70) return 'hungry';
   return 'healthy';
+}
+
+function sanitizeMemory(memory) {
+  if (!memory || typeof memory !== 'object') return null;
+  const kind = memory.kind === 'food' || memory.kind === 'danger' ? memory.kind : null;
+  const x = Math.round(Number(memory.x));
+  const y = Math.round(Number(memory.y));
+  const ttl = Number(memory.ttl);
+  if (!kind || !Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(ttl) || ttl <= 0) return null;
+  return { kind, x, y, ttl: clamp(ttl, 0, 120) };
 }
 
 function rand(min, max) {

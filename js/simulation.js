@@ -177,6 +177,7 @@ function updateRabbit(rabbit, sim, dt) {
   if (!rabbit.alive) return;
   rabbit.age += dt;
   rabbit.reproductionCooldown = Math.max(0, rabbit.reproductionCooldown - dt);
+  decayMemory(rabbit, dt);
   const rabbitHabitat = getHabitatScore('rabbit', world, rabbit.tileX, rabbit.tileY);
   rabbit.hunger = clamp(rabbit.hunger + rabbit.hungerRate * dt * (rabbitHabitat < 0 ? 1.2 : rabbitHabitat > 1.4 ? 0.92 : 1), 0, RABBIT_CONFIG.maxHunger);
   if (rabbit.hunger > RABBIT_CONFIG.hungerThreshold) {
@@ -220,6 +221,7 @@ function updateRabbit(rabbit, sim, dt) {
   const threat = findNearestWolf(sim.wolves, rabbit.tileX, rabbit.tileY, RABBIT_CONFIG.wolfDetectRadius);
   if (threat) {
     rabbit.state = 'fleeing';
+    rememberLocation(rabbit, 'danger', threat.tileX, threat.tileY, 14);
     const step = chooseStepAway(rabbit, world, sim.rabbits, sim.wolves, threat.tileX, threat.tileY)
       || anyValidStep(rabbit, world, sim.rabbits, sim.wolves);
     if (step) beginMove(rabbit, step.x, step.y);
@@ -227,13 +229,24 @@ function updateRabbit(rabbit, sim, dt) {
     return;
   }
 
+  const rememberedDanger = getMemory(rabbit, 'danger');
+  if (rememberedDanger && manhattan(rabbit.tileX, rabbit.tileY, rememberedDanger.x, rememberedDanger.y) <= 4) {
+    rabbit.state = 'fleeing';
+    const step = chooseStepAway(rabbit, world, sim.rabbits, sim.wolves, rememberedDanger.x, rememberedDanger.y)
+      || anyValidStep(rabbit, world, sim.rabbits, sim.wolves);
+    if (step) beginMove(rabbit, step.x, step.y); else wander(rabbit, world, sim.rabbits, sim.wolves, dt);
+    return;
+  }
+
   const hungry = rabbit.hunger >= RABBIT_CONFIG.hungerThreshold || rabbit.energy < 55;
   if (hungry) {
     const food = findNearestFood(world, sim.blooms, rabbit.tileX, rabbit.tileY, RABBIT_CONFIG.foodSearchRadius);
-    if (food) {
-      if (food.x === rabbit.tileX && food.y === rabbit.tileY) { startRabbitEating(rabbit); return; }
+    const rememberedFood = !food ? getMemory(rabbit, 'food') : null;
+    const targetFood = food || rememberedFood;
+    if (targetFood) {
+      if (targetFood.x === rabbit.tileX && targetFood.y === rabbit.tileY) { startRabbitEating(rabbit); return; }
       rabbit.state = 'searching';
-      const step = chooseStepToward(rabbit, world, sim.rabbits, sim.wolves, food.x, food.y);
+      const step = chooseStepToward(rabbit, world, sim.rabbits, sim.wolves, targetFood.x, targetFood.y);
       if (step) beginMove(rabbit, step.x, step.y); else wander(rabbit, world, sim.rabbits, sim.wolves, dt);
       return;
     }
@@ -249,6 +262,7 @@ function updateWolf(wolf, sim, dt) {
   wolf.age += dt;
   wolf.reproductionCooldown = Math.max(0, wolf.reproductionCooldown - dt);
   wolf.huntEffectTimer = Math.max(0, wolf.huntEffectTimer - dt);
+  decayMemory(wolf, dt);
   const wolfHabitat = getHabitatScore('wolf', world, wolf.tileX, wolf.tileY);
   wolf.hunger = clamp(wolf.hunger + wolf.hungerRate * dt * (wolfHabitat < 0.2 ? 1.12 : wolfHabitat > 1.2 ? 0.95 : 1), 0, WOLF_CONFIG.maxHunger);
   if (wolf.hunger > WOLF_CONFIG.hungerThreshold) {
@@ -310,6 +324,12 @@ function updateWolf(wolf, sim, dt) {
   }
 
   wolf.targetRabbitId = null;
+  const rememberedFood = (wolf.hunger > WOLF_CONFIG.hungerThreshold * 0.8 || wolf.energy < 70) ? getMemory(wolf, 'food') : null;
+  if (rememberedFood && (rememberedFood.x !== wolf.tileX || rememberedFood.y !== wolf.tileY)) {
+    wolf.state = 'searching';
+    const step = chooseStepToward(wolf, world, sim.wolves, [], rememberedFood.x, rememberedFood.y);
+    if (step) { beginMove(wolf, step.x, step.y); return; }
+  }
   wolf.state = (wolf.hunger > WOLF_CONFIG.hungerThreshold || wolf.energy < 60) ? 'searching' : 'wandering';
   wander(wolf, world, sim.wolves, [], dt);
 }
@@ -347,6 +367,7 @@ function doCatch(wolf, rabbit, sim) {
   wolf.huntEffectTimer = 0.7;
   wolf.energy = clamp(wolf.energy + WOLF_CONFIG.energyRestoreEat, 0, WOLF_CONFIG.maxEnergy);
   wolf.hunger = clamp(wolf.hunger - WOLF_CONFIG.hungerReduceEat, 0, WOLF_CONFIG.maxHunger);
+  rememberLocation(wolf, 'food', wolf.tileX, wolf.tileY, 26);
   sim.stats.successfulHunts += 1;
   snapToTile(wolf);
   addEvent(sim, 'hunt', `Wolf #${wolf.id} caught Rabbit #${rabbit.id}.`);
@@ -368,9 +389,12 @@ function finishEating(rabbit, sim) {
     ate = depleteGrass(sim.world, rabbit.tileX, rabbit.tileY);
   }
   if (ate) {
+    rememberLocation(rabbit, 'food', rabbit.tileX, rabbit.tileY, 24);
     rabbit.energy = clamp(rabbit.energy + RABBIT_CONFIG.energyRestoreEat, 0, RABBIT_CONFIG.maxEnergy);
     rabbit.hunger = clamp(rabbit.hunger - RABBIT_CONFIG.hungerReduceEat, 0, RABBIT_CONFIG.maxHunger);
     if (Math.random() < 0.12) addEvent(sim, 'grass', `Rabbit #${rabbit.id} grazed grass.`);
+  } else {
+    clearMemoryIfMatches(rabbit, 'food', rabbit.tileX, rabbit.tileY);
   }
   rabbit.state = 'wandering';
   rabbit.eatTimer = 0;
@@ -464,6 +488,27 @@ export function getHabitatPreferenceLabel(entityType) {
   return entityType === 'rabbit'
     ? 'Prefers grassy cover near bushes/trees; avoids exposed dirt.'
     : 'Prefers open grass/dirt for hunting; avoids water and tight obstacles.';
+}
+
+function rememberLocation(entity, kind, x, y, ttl) {
+  entity.memory = { kind, x, y, ttl };
+}
+
+function getMemory(entity, kind) {
+  const m = entity?.memory;
+  if (!m || m.kind !== kind || (Number(m.ttl) || 0) <= 0) return null;
+  return m;
+}
+
+function decayMemory(entity, dt) {
+  if (!entity?.memory) return;
+  entity.memory.ttl = Math.max(0, (Number(entity.memory.ttl) || 0) - dt);
+  if (entity.memory.ttl <= 0) entity.memory = null;
+}
+
+function clearMemoryIfMatches(entity, kind, x, y) {
+  const m = entity?.memory;
+  if (m && m.kind === kind && m.x === x && m.y === y) entity.memory = null;
 }
 
 function scoreMovementOption(entity, world, option, goalX, goalY, mode) {
@@ -1023,6 +1068,7 @@ export function hydrateSimulation(data) {
     const e = createRabbit(clampInt(r.tileX ?? r.x, 0, world.width - 1), clampInt(r.tileY ?? r.y, 0, world.height - 1), r);
     Object.assign(e, safeEntityFields(r));
     e.type = 'rabbit'; sanitizeEntityPosition(e, world);
+    if (e.memory) { e.memory.x = clampInt(e.memory.x, 0, world.width - 1); e.memory.y = clampInt(e.memory.y, 0, world.height - 1); }
     if (!isWalkable(world, e.tileX, e.tileY)) { const s = getRandomWalkableTile(world); if (s) sanitizePlace(e, s.x, s.y); }
     if (e.energy > 0 && e.age < e.maxAge) e.alive = true; else e.alive = false;
     if (e.alive) sim.rabbits.push(e);
@@ -1033,6 +1079,7 @@ export function hydrateSimulation(data) {
     Object.assign(e, safeEntityFields(wEnt));
     e.type = 'wolf'; e.successfulHunts = Math.max(0, Math.round(Number(wEnt.successfulHunts) || 0)); e.targetRabbitId = wEnt.targetRabbitId ?? null;
     sanitizeEntityPosition(e, world);
+    if (e.memory) { e.memory.x = clampInt(e.memory.x, 0, world.width - 1); e.memory.y = clampInt(e.memory.y, 0, world.height - 1); }
     if (!isWalkable(world, e.tileX, e.tileY)) { const s = getRandomWalkableTile(world); if (s) sanitizePlace(e, s.x, s.y); }
     if (e.energy > 0 && e.age < e.maxAge) e.alive = true; else e.alive = false;
     if (e.alive) sim.wolves.push(e);
@@ -1220,16 +1267,19 @@ function serializeEntity(e) {
     id: e.id, x: e.tileX, y: e.tileY, energy: e.energy, hunger: e.hunger, age: e.age,
     reproductionCooldown: e.reproductionCooldown, state: e.state, alive: e.alive,
     moveSpeed: e.moveSpeed, hungerRate: e.hungerRate, visionRange: e.visionRange, maxAge: e.maxAge,
-    eatTimer: e.eatTimer, restTimer: e.restTimer, direction: e.direction, successfulHunts: e.successfulHunts
+    eatTimer: e.eatTimer, restTimer: e.restTimer, direction: e.direction, successfulHunts: e.successfulHunts,
+    memory: e.memory && Number(e.memory.ttl) > 0 ? { kind: e.memory.kind, x: e.memory.x, y: e.memory.y, ttl: Number(e.memory.ttl) } : null
   };
 }
 function safeEntityFields(r) {
+  const m = r.memory && typeof r.memory === 'object' ? r.memory : null;
+  const memory = m && (m.kind === 'food' || m.kind === 'danger') && Number(m.ttl) > 0 ? { kind: m.kind, x: Math.round(Number(m.x)||0), y: Math.round(Number(m.y)||0), ttl: Math.max(0, Number(m.ttl)||0) } : null;
   return {
     energy: Number(r.energy), hunger: Number(r.hunger), age: Number(r.age),
     reproductionCooldown: Number(r.reproductionCooldown)||0, state: typeof r.state==='string'?r.state:'wandering',
     moveSpeed: Number(r.moveSpeed), hungerRate: Number(r.hungerRate), visionRange: r.visionRange!=null?Number(r.visionRange):undefined,
     maxAge: Number(r.maxAge), eatTimer: Number(r.eatTimer)||0, restTimer: Number(r.restTimer)||0,
-    direction: typeof r.direction==='string'?r.direction:'down'
+    direction: typeof r.direction==='string'?r.direction:'down', memory
   };
 }
 function sanitizePlace(e,x,y){ e.tileX=x;e.tileY=y;e.x=x;e.y=y;e.prevX=x;e.prevY=y;e.targetX=x;e.targetY=y;e.moveProgress=1; }
