@@ -177,11 +177,12 @@ function updateRabbit(rabbit, sim, dt) {
   if (!rabbit.alive) return;
   rabbit.age += dt;
   rabbit.reproductionCooldown = Math.max(0, rabbit.reproductionCooldown - dt);
-  rabbit.hunger = clamp(rabbit.hunger + rabbit.hungerRate * dt, 0, RABBIT_CONFIG.maxHunger);
+  const rabbitHabitat = getHabitatScore('rabbit', world, rabbit.tileX, rabbit.tileY);
+  rabbit.hunger = clamp(rabbit.hunger + rabbit.hungerRate * dt * (rabbitHabitat < 0 ? 1.2 : rabbitHabitat > 1.4 ? 0.92 : 1), 0, RABBIT_CONFIG.maxHunger);
   if (rabbit.hunger > RABBIT_CONFIG.hungerThreshold) {
-    rabbit.energy -= RABBIT_CONFIG.energyDrainWhenHungry * dt * (rabbit.hunger / RABBIT_CONFIG.maxHunger);
+    rabbit.energy -= RABBIT_CONFIG.energyDrainWhenHungry * dt * (rabbit.hunger / RABBIT_CONFIG.maxHunger) * (rabbitHabitat < 0 ? 1.1 : 1);
   } else {
-    rabbit.energy -= RABBIT_CONFIG.idleEnergyDrain * dt;
+    rabbit.energy -= RABBIT_CONFIG.idleEnergyDrain * dt * (rabbitHabitat < 0 ? 1.15 : 1);
   }
   rabbit.energy = clamp(rabbit.energy, 0, RABBIT_CONFIG.maxEnergy);
 
@@ -248,11 +249,12 @@ function updateWolf(wolf, sim, dt) {
   wolf.age += dt;
   wolf.reproductionCooldown = Math.max(0, wolf.reproductionCooldown - dt);
   wolf.huntEffectTimer = Math.max(0, wolf.huntEffectTimer - dt);
-  wolf.hunger = clamp(wolf.hunger + wolf.hungerRate * dt, 0, WOLF_CONFIG.maxHunger);
+  const wolfHabitat = getHabitatScore('wolf', world, wolf.tileX, wolf.tileY);
+  wolf.hunger = clamp(wolf.hunger + wolf.hungerRate * dt * (wolfHabitat < 0.2 ? 1.12 : wolfHabitat > 1.2 ? 0.95 : 1), 0, WOLF_CONFIG.maxHunger);
   if (wolf.hunger > WOLF_CONFIG.hungerThreshold) {
-    wolf.energy -= WOLF_CONFIG.energyDrainWhenHungry * dt * (wolf.hunger / WOLF_CONFIG.maxHunger);
+    wolf.energy -= WOLF_CONFIG.energyDrainWhenHungry * dt * (wolf.hunger / WOLF_CONFIG.maxHunger) * (wolfHabitat < 0.2 ? 1.08 : 1);
   } else {
-    wolf.energy -= WOLF_CONFIG.idleEnergyDrain * dt;
+    wolf.energy -= WOLF_CONFIG.idleEnergyDrain * dt * (wolfHabitat < 0.2 ? 1.1 : 1);
   }
   wolf.energy = clamp(wolf.energy, 0, WOLF_CONFIG.maxEnergy);
 
@@ -377,13 +379,14 @@ function finishEating(rabbit, sim) {
 function wander(entity, world, sameSpecies, otherSpecies, dt) {
   entity.wanderPause -= dt;
   if (entity.wanderPause > 0) return;
-  const dirs = shuffle(cardinalFrom(entity.tileX, entity.tileY));
-  for (const d of dirs) {
-    if (canEntityMoveTo(entity, world, sameSpecies, otherSpecies, d.x, d.y)) {
-      beginMove(entity, d.x, d.y);
-      entity.wanderPause = rand(0.2, 1.2);
-      return;
-    }
+  const dirs = cardinalFrom(entity.tileX, entity.tileY)
+    .filter(d => canEntityMoveTo(entity, world, sameSpecies, otherSpecies, d.x, d.y))
+    .sort((a, b) => getHabitatScore(entity.type, world, b.x, b.y) - getHabitatScore(entity.type, world, a.x, a.y));
+  if (dirs.length) {
+    const pick = (dirs.length > 1 && Math.random() < 0.2) ? dirs[1] : dirs[0];
+    beginMove(entity, pick.x, pick.y);
+    entity.wanderPause = rand(0.2, 1.2);
+    return;
   }
   entity.wanderPause = rand(0.4, 1.0);
 }
@@ -428,11 +431,54 @@ function canEntityMoveTo(entity, world, sameSpecies, otherSpecies, x, y) {
   return true;
 }
 
+function getHabitatScore(entityType, world, x, y) {
+  if (!inBounds(world, x, y)) return -99;
+  const tile = world.tiles[y][x];
+  if (entityType === 'rabbit') {
+    let score = tile === TILE_TYPES.GRASS ? 1.2 : tile === TILE_TYPES.BUSH ? 1.6 : tile === TILE_TYPES.DIRT ? -0.4 : -2;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx, ny = y + dy;
+      if (!inBounds(world, nx, ny)) { score -= 0.05; continue; }
+      const n = world.tiles[ny][nx];
+      if (n === TILE_TYPES.BUSH || n === TILE_TYPES.TREE || n === TILE_TYPES.ROCK) score += 0.12;
+      if (n === TILE_TYPES.WATER) score -= 0.08;
+      if (n === TILE_TYPES.GRASS) score += 0.03;
+    }
+    return score;
+  }
+  let score = tile === TILE_TYPES.GRASS ? 1.1 : tile === TILE_TYPES.DIRT ? 0.9 : tile === TILE_TYPES.BUSH ? 0.5 : -2;
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+    if (dx === 0 && dy === 0) continue;
+    const nx = x + dx, ny = y + dy;
+    if (!inBounds(world, nx, ny)) { score -= 0.05; continue; }
+    const n = world.tiles[ny][nx];
+    if (n === TILE_TYPES.GRASS || n === TILE_TYPES.DIRT) score += 0.05;
+    if (n === TILE_TYPES.WATER || n === TILE_TYPES.ROCK) score -= 0.08;
+    if (n === TILE_TYPES.TREE) score -= 0.03;
+  }
+  return score;
+}
+
+export function getHabitatPreferenceLabel(entityType) {
+  return entityType === 'rabbit'
+    ? 'Prefers grassy cover near bushes/trees; avoids exposed dirt.'
+    : 'Prefers open grass/dirt for hunting; avoids water and tight obstacles.';
+}
+
+function scoreMovementOption(entity, world, option, goalX, goalY, mode) {
+  const goalDist = manhattan(option.x, option.y, goalX, goalY);
+  const habitat = getHabitatScore(entity.type, world, option.x, option.y);
+  const goalWeight = mode === 'away' ? -1.15 : 1.1;
+  const habitatWeight = entity.type === 'rabbit' ? 0.55 : 0.45;
+  return goalDist * goalWeight - habitat * habitatWeight + (hash(option.x + entity.id * 13, option.y + Math.floor((entity.age || 0) * 10)) % 7) * 0.01;
+}
+
 function chooseStepToward(entity, world, sameSpecies, otherSpecies, goalX, goalY) {
   const options = cardinalFrom(entity.tileX, entity.tileY).filter((o) => canEntityMoveTo(entity, world, sameSpecies, otherSpecies, o.x, o.y));
   if (options.length === 0) return null;
-  options.sort((a, b) => manhattan(a.x, a.y, goalX, goalY) - manhattan(b.x, b.y, goalX, goalY));
-  if (options.length > 1 && Math.random() < 0.12) return options[1];
+  options.sort((a, b) => scoreMovementOption(entity, world, a, goalX, goalY, 'toward') - scoreMovementOption(entity, world, b, goalX, goalY, 'toward'));
+  if (options.length > 1 && Math.random() < 0.08) return options[1];
   return options[0];
 }
 
@@ -440,17 +486,18 @@ function chooseStepAway(entity, world, sameSpecies, otherSpecies, threatX, threa
   const options = cardinalFrom(entity.tileX, entity.tileY).filter((o) => canEntityMoveTo(entity, world, sameSpecies, otherSpecies, o.x, o.y));
   if (options.length === 0) return null;
   const cur = manhattan(entity.tileX, entity.tileY, threatX, threatY);
-  options.sort((a, b) => manhattan(b.x, b.y, threatX, threatY) - manhattan(a.x, a.y, threatX, threatY));
-  // if no improving step, pick any valid to avoid getting stuck in corners
+  options.sort((a, b) => scoreMovementOption(entity, world, a, threatX, threatY, 'away') - scoreMovementOption(entity, world, b, threatX, threatY, 'away'));
   const improving = options.filter((o) => manhattan(o.x, o.y, threatX, threatY) >= cur);
   const pool = improving.length ? improving : options;
-  if (pool.length > 1 && Math.random() < 0.12) return pool[1];
+  if (pool.length > 1 && Math.random() < 0.08) return pool[1];
   return pool[0];
 }
 
 function anyValidStep(entity, world, sameSpecies, otherSpecies) {
   const options = cardinalFrom(entity.tileX, entity.tileY).filter((o) => canEntityMoveTo(entity, world, sameSpecies, otherSpecies, o.x, o.y));
-  return options.length ? options[0] : null;
+  if (options.length === 0) return null;
+  options.sort((a, b) => getHabitatScore(entity.type, world, b.x, b.y) - getHabitatScore(entity.type, world, a.x, a.y));
+  return options[0];
 }
 
 function isTileInBloom(x, y, blooms) {

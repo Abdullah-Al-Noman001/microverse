@@ -124,7 +124,7 @@ Each numbered item is intended to be a small build step. Finish and play with on
 
 **Goal:** Deepen the existing animals before adding a large number of species.
 
-- [ ] **17. Habitat preference.** Give rabbits and wolves a small number of preferred conditions and make those preferences affect movement and survival.
+- [x] **17. Habitat preference.** Give rabbits and wolves a small number of preferred conditions and make those preferences affect movement and survival. Implemented 2026-11-30: rabbits prefer grassy cover near bushes/trees and avoid exposed dirt; wolves prefer open grass/dirt and avoid water/tight obstacles. Preferences bias movement/wandering/step choice and mildly affect hunger/energy drain; inspector shows habitat preference. Browser verification still recommended.
 - [ ] **18. Place-based memory.** Let an animal remember one useful or dangerous location, such as a reliable food patch or recent predator encounter.
 - [ ] **19. Group behavior.** Add simple clustering or shared alert behavior to rabbits, so a predator sighting can affect nearby animals.
 - [ ] **20. Seasonal pressure.** Add a slow seasonal cycle that changes grass growth and habitat conditions, with a clear on-screen season indicator.
@@ -178,7 +178,7 @@ Each numbered item is intended to be a small build step. Finish and play with on
 ## Exact next steps
 
 1. Browser-check nature powers (items 10-16) visuals/feel: overlays/timers, overlapping effects, wildfire/recovery behavior, Calm/Recover usability.
-2. Build **item 17 (Habitat preference)**: give rabbits and wolves small preferred conditions affecting movement/survival.
+2. Build **item 18 (Place-based memory)**: let an animal remember one useful or dangerous location.
 3. Address item 45 (any-screen support) early as UI/layout work evolves.
 
 After Phase 1, continue to the Rain power in Phase 2. Build it as a chain of small pieces: power selection and target footprint → temporary rain state with duration → grass regrowth effect → visible rain feedback and event note → playtest the rain → grass → rabbit response. Do not bundle every future power into the first implementation.
