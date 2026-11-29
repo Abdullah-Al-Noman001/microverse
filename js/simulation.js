@@ -222,6 +222,7 @@ function updateRabbit(rabbit, sim, dt) {
   if (threat) {
     rabbit.state = 'fleeing';
     rememberLocation(rabbit, 'danger', threat.tileX, threat.tileY, 14);
+    alertNearbyRabbits(sim.rabbits, rabbit, threat);
     const step = chooseStepAway(rabbit, world, sim.rabbits, sim.wolves, threat.tileX, threat.tileY)
       || anyValidStep(rabbit, world, sim.rabbits, sim.wolves);
     if (step) beginMove(rabbit, step.x, step.y);
@@ -405,7 +406,7 @@ function wander(entity, world, sameSpecies, otherSpecies, dt) {
   if (entity.wanderPause > 0) return;
   const dirs = cardinalFrom(entity.tileX, entity.tileY)
     .filter(d => canEntityMoveTo(entity, world, sameSpecies, otherSpecies, d.x, d.y))
-    .sort((a, b) => getHabitatScore(entity.type, world, b.x, b.y) - getHabitatScore(entity.type, world, a.x, a.y));
+    .sort((a, b) => (getHabitatScore(entity.type, world, b.x, b.y) + getSocialScore(entity, sameSpecies, b.x, b.y) * 0.35) - (getHabitatScore(entity.type, world, a.x, a.y) + getSocialScore(entity, sameSpecies, a.x, a.y) * 0.35));
   if (dirs.length) {
     const pick = (dirs.length > 1 && Math.random() < 0.2) ? dirs[1] : dirs[0];
     beginMove(entity, pick.x, pick.y);
@@ -511,18 +512,39 @@ function clearMemoryIfMatches(entity, kind, x, y) {
   if (m && m.kind === kind && m.x === x && m.y === y) entity.memory = null;
 }
 
-function scoreMovementOption(entity, world, option, goalX, goalY, mode) {
+function alertNearbyRabbits(rabbits, source, threat, radius = 4) {
+  for (const r of rabbits) {
+    if (!r.alive || r === source) continue;
+    if (euclid(r.tileX, r.tileY, source.tileX, source.tileY) > radius) continue;
+    rememberLocation(r, 'danger', threat.tileX, threat.tileY, 10);
+  }
+}
+
+function getSocialScore(entity, sameSpecies, x, y) {
+  if (entity.type !== 'rabbit') return 0;
+  let nearby = 0;
+  for (const other of sameSpecies) {
+    if (!other.alive || other === entity) continue;
+    if (manhattan(x, y, other.tileX, other.tileY) <= 3) nearby++;
+  }
+  if (nearby === 0) return -0.1;
+  if (nearby <= 3) return 0.08 * nearby;
+  return 0.15;
+}
+
+function scoreMovementOption(entity, world, option, goalX, goalY, mode, sameSpecies = null) {
   const goalDist = manhattan(option.x, option.y, goalX, goalY);
   const habitat = getHabitatScore(entity.type, world, option.x, option.y);
+  const social = sameSpecies ? getSocialScore(entity, sameSpecies, option.x, option.y) : 0;
   const goalWeight = mode === 'away' ? -1.15 : 1.1;
   const habitatWeight = entity.type === 'rabbit' ? 0.55 : 0.45;
-  return goalDist * goalWeight - habitat * habitatWeight + (hash(option.x + entity.id * 13, option.y + Math.floor((entity.age || 0) * 10)) % 7) * 0.01;
+  return goalDist * goalWeight - habitat * habitatWeight - social * 0.5 + (hash(option.x + entity.id * 13, option.y + Math.floor((entity.age || 0) * 10)) % 7) * 0.01;
 }
 
 function chooseStepToward(entity, world, sameSpecies, otherSpecies, goalX, goalY) {
   const options = cardinalFrom(entity.tileX, entity.tileY).filter((o) => canEntityMoveTo(entity, world, sameSpecies, otherSpecies, o.x, o.y));
   if (options.length === 0) return null;
-  options.sort((a, b) => scoreMovementOption(entity, world, a, goalX, goalY, 'toward') - scoreMovementOption(entity, world, b, goalX, goalY, 'toward'));
+  options.sort((a, b) => scoreMovementOption(entity, world, a, goalX, goalY, 'toward', sameSpecies) - scoreMovementOption(entity, world, b, goalX, goalY, 'toward', sameSpecies));
   if (options.length > 1 && Math.random() < 0.08) return options[1];
   return options[0];
 }
@@ -531,7 +553,7 @@ function chooseStepAway(entity, world, sameSpecies, otherSpecies, threatX, threa
   const options = cardinalFrom(entity.tileX, entity.tileY).filter((o) => canEntityMoveTo(entity, world, sameSpecies, otherSpecies, o.x, o.y));
   if (options.length === 0) return null;
   const cur = manhattan(entity.tileX, entity.tileY, threatX, threatY);
-  options.sort((a, b) => scoreMovementOption(entity, world, a, threatX, threatY, 'away') - scoreMovementOption(entity, world, b, threatX, threatY, 'away'));
+  options.sort((a, b) => scoreMovementOption(entity, world, a, threatX, threatY, 'away', sameSpecies) - scoreMovementOption(entity, world, b, threatX, threatY, 'away', sameSpecies));
   const improving = options.filter((o) => manhattan(o.x, o.y, threatX, threatY) >= cur);
   const pool = improving.length ? improving : options;
   if (pool.length > 1 && Math.random() < 0.08) return pool[1];
@@ -541,7 +563,7 @@ function chooseStepAway(entity, world, sameSpecies, otherSpecies, threatX, threa
 function anyValidStep(entity, world, sameSpecies, otherSpecies) {
   const options = cardinalFrom(entity.tileX, entity.tileY).filter((o) => canEntityMoveTo(entity, world, sameSpecies, otherSpecies, o.x, o.y));
   if (options.length === 0) return null;
-  options.sort((a, b) => getHabitatScore(entity.type, world, b.x, b.y) - getHabitatScore(entity.type, world, a.x, a.y));
+  options.sort((a, b) => (getHabitatScore(entity.type, world, b.x, b.y) + getSocialScore(entity, sameSpecies, b.x, b.y) * 0.3) - (getHabitatScore(entity.type, world, a.x, a.y) + getSocialScore(entity, sameSpecies, a.x, a.y) * 0.3));
   return options[0];
 }
 
