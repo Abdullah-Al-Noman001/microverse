@@ -74,7 +74,7 @@ Status: **items 2-11, 44 complete (items 7-9 user/browser-verified 2026-11-22/20
 
 **Not fully browser-verified:** nature power overlays/timers/readability at normal zoom, overlapping powers, save/load with active powers in real UI, small-screen/touch behavior, wildfire damage feel/tuning, Calm/Recover usability, and wolves ranging around sanctuary.
 
-Next agent should: browser-check nature powers visuals/feel, then start **Phase 3 item 17 (Habitat preference)**. Keep item 45 in scope.
+Next agent should: browser-check nature powers and recent habitat/migration behavior, then start **Phase 3 item 22 (Habitat recovery)**. Keep item 45 in scope.
 
 Relevant files: `js/world.js`, `js/simulation.js`, `js/renderer.js`, `js/main.js`, `projectPLAN.md`.
 ### Instructions for future agents
@@ -128,7 +128,7 @@ Each numbered item is intended to be a small build step. Finish and play with on
 - [x] **18. Place-based memory.** Let an animal remember one useful or dangerous location, such as a reliable food patch or recent predator encounter. Implemented 2026-11-30: rabbits remember a recent food patch or danger location, wolves remember a recent hunt location; memory decays over time, influences movement decisions, is shown in inspector, and is serialized in saves. Browser verification still recommended.
 - [x] **19. Group behavior.** Add simple clustering or shared alert behavior to rabbits, so a predator sighting can affect nearby animals. Implemented 2026-11-30: rabbits share danger memory with nearby rabbits on predator sighting and gain mild social clustering in movement/wander decisions. Browser verification still recommended.
 - [x] **20. Seasonal pressure.** Add a slow seasonal cycle that changes grass growth and habitat conditions, with a clear on-screen season indicator. Implemented 2026-11-30: 90s Spring/Summer/Autumn/Winter cycle affects grass regrowth and animal hunger; season change logged and shown in world meta with effect tooltip. Browser verification still recommended.
-- [ ] **21. Migration.** When local food becomes scarce, let groups gradually move toward better habitat instead of waiting in place to die.
+- [x] **21. Migration.** When local food becomes scarce, let groups gradually move toward better habitat instead of waiting in place to die. Implemented 2026-12-01: hungry rabbits in scarce local forage remember/seek a better distant food area, enter a migrating state, and resume normal foraging on arrival; migration memory/event feedback added. Browser verification still recommended.
 - [ ] **22. Habitat recovery.** Add a recovery timeline for disturbed terrain so the world can visibly heal after a harsh event.
 - [ ] **23. A supporting species.** Add a pollinator or seed-carrying animal that changes plant distribution and gives the food web another relationship.
 
@@ -177,8 +177,8 @@ Each numbered item is intended to be a small build step. Finish and play with on
 
 ## Exact next steps
 
-1. Browser-check nature powers (items 10-16) visuals/feel: overlays/timers, overlapping effects, wildfire/recovery behavior, Calm/Recover usability.
-2. Build **item 21 (Migration)**: when local food becomes scarce, let groups gradually move toward better habitat instead of waiting in place to die.
+1. Browser-check nature powers and Phase 3 animal behaviors (items 10-21) in-browser: overlays, habitat preference, memory/group cues, seasonal pressure, migration readability/feel.
+2. Build **item 22 (Habitat recovery)**: add a recovery timeline for disturbed terrain so the world can visibly heal after a harsh event.
 3. Address item 45 (any-screen support) early as UI/layout work evolves.
 
 After Phase 1, continue to the Rain power in Phase 2. Build it as a chain of small pieces: power selection and target footprint → temporary rain state with duration → grass regrowth effect → visible rain feedback and event note → playtest the rain → grass → rabbit response. Do not bundle every future power into the first implementation.

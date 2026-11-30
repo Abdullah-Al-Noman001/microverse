@@ -411,7 +411,7 @@ function drawRabbitEntity(ctx, px, py, rabbit, selected, time, settings) {
   // shadow
   ctx.fillStyle = 'rgba(0,0,0,0.18)'; ctx.fillRect(px + 4, py + 13, 8, 1);
   if (isSelected(selected, 'rabbit', rabbit.id)) { ctx.strokeStyle = '#f4e06a'; ctx.lineWidth = 1; ctx.strokeRect(px + 1, py + 1, 14, 14); }
-  if (rabbit.state === 'fleeing') { ctx.strokeStyle = 'rgba(255,120,120,0.7)'; ctx.strokeRect(px + 3, py + 3, 10, 10); }
+  if (rabbit.state === 'fleeing' || rabbit.state === 'migrating') { ctx.strokeStyle = rabbit.state === 'migrating' ? 'rgba(255,210,120,0.75)' : 'rgba(255,120,120,0.7)'; ctx.strokeRect(px + 3, py + 3, 10, 10); }
   if (rabbit.state === 'eating' && anim) { ctx.fillStyle = 'rgba(170,220,120,0.5)'; ctx.fillRect(px + (rabbit.direction==='left'?1:12), py + 10, 2, 2); }
   drawRabbit(ctx, px, py - hop, rabbit.direction, rabbit.state);
 }

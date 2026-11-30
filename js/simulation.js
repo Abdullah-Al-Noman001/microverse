@@ -261,14 +261,29 @@ function updateRabbit(rabbit, sim, dt) {
   if (hungry) {
     const food = findNearestFood(world, sim.blooms, rabbit.tileX, rabbit.tileY, RABBIT_CONFIG.foodSearchRadius);
     const rememberedFood = !food ? getMemory(rabbit, 'food') : null;
-    const targetFood = food || rememberedFood;
+    const rememberedFoodValid = rememberedFood && (isTileInBloom(rememberedFood.x, rememberedFood.y, sim.blooms) || world.tiles[rememberedFood.y]?.[rememberedFood.x] === TILE_TYPES.GRASS);
+    if (rememberedFood && !rememberedFoodValid) clearMemoryIfMatches(rabbit, 'food', rememberedFood.x, rememberedFood.y);
+    const targetFood = food || (rememberedFoodValid ? rememberedFood : null);
     if (targetFood) {
-      if (targetFood.x === rabbit.tileX && targetFood.y === rabbit.tileY) { startRabbitEating(rabbit); return; }
-      rabbit.state = 'searching';
-      const step = chooseStepToward(rabbit, world, sim.rabbits, sim.wolves, targetFood.x, targetFood.y);
+      if (targetFood.x === rabbit.tileX && targetFood.y === rabbit.tileY) {
+        if (isTileInBloom(targetFood.x, targetFood.y, sim.blooms) || world.tiles[targetFood.y]?.[targetFood.x] === TILE_TYPES.GRASS) { startRabbitEating(rabbit); return; }
+        clearMemoryIfMatches(rabbit, 'food', targetFood.x, targetFood.y);
+      } else {
+        rabbit.state = 'searching';
+        const step = chooseStepToward(rabbit, world, sim.rabbits, sim.wolves, targetFood.x, targetFood.y);
+        if (step) beginMove(rabbit, step.x, step.y); else wander(rabbit, world, sim.rabbits, sim.wolves, dt);
+        return;
+      }
+    }
+    const migrateTarget = getRabbitMigrationTarget(rabbit, sim);
+    if (migrateTarget) {
+      rabbit.state = 'migrating';
+      const step = chooseStepToward(rabbit, world, sim.rabbits, sim.wolves, migrateTarget.x, migrateTarget.y);
       if (step) beginMove(rabbit, step.x, step.y); else wander(rabbit, world, sim.rabbits, sim.wolves, dt);
       return;
     }
+  } else if (rabbit.memory?.kind === 'migrate' && getLocalFoodScore(sim.world, sim.blooms, rabbit.tileX, rabbit.tileY) >= 3) {
+    clearMemoryIfMatches(rabbit, 'migrate', rabbit.memory.x, rabbit.memory.y);
   }
 
   rabbit.state = 'wandering';
@@ -402,17 +417,15 @@ function finishEating(rabbit, sim) {
   const inBloom = isTileInBloom(rabbit.tileX, rabbit.tileY, sim.blooms);
   let ate = false;
   if (inBloom) {
-    rabbit.energy = clamp(rabbit.energy + 45, 0, RABBIT_CONFIG.maxEnergy);
-    rabbit.hunger = clamp(rabbit.hunger - 55, 0, RABBIT_CONFIG.maxHunger);
     ate = true;
   } else {
     ate = depleteGrass(sim.world, rabbit.tileX, rabbit.tileY);
   }
   if (ate) {
     rememberLocation(rabbit, 'food', rabbit.tileX, rabbit.tileY, 24);
-    rabbit.energy = clamp(rabbit.energy + RABBIT_CONFIG.energyRestoreEat, 0, RABBIT_CONFIG.maxEnergy);
-    rabbit.hunger = clamp(rabbit.hunger - RABBIT_CONFIG.hungerReduceEat, 0, RABBIT_CONFIG.maxHunger);
-    if (Math.random() < 0.12) addEvent(sim, 'grass', `Rabbit #${rabbit.id} grazed grass.`);
+    rabbit.energy = clamp(rabbit.energy + RABBIT_CONFIG.energyRestoreEat + (inBloom ? 10 : 0), 0, RABBIT_CONFIG.maxEnergy);
+    rabbit.hunger = clamp(rabbit.hunger - RABBIT_CONFIG.hungerReduceEat - (inBloom ? 10 : 0), 0, RABBIT_CONFIG.maxHunger);
+    if (Math.random() < 0.12) addEvent(sim, 'grass', inBloom ? `Rabbit #${rabbit.id} fed on blooming flowers.` : `Rabbit #${rabbit.id} grazed grass.`);
   } else {
     clearMemoryIfMatches(rabbit, 'food', rabbit.tileX, rabbit.tileY);
   }
@@ -423,9 +436,10 @@ function finishEating(rabbit, sim) {
 function wander(entity, world, sameSpecies, otherSpecies, dt) {
   entity.wanderPause -= dt;
   if (entity.wanderPause > 0) return;
+  const migrate = getMemory(entity, 'migrate');
   const dirs = cardinalFrom(entity.tileX, entity.tileY)
     .filter(d => canEntityMoveTo(entity, world, sameSpecies, otherSpecies, d.x, d.y))
-    .sort((a, b) => (getHabitatScore(entity.type, world, b.x, b.y) + getSocialScore(entity, sameSpecies, b.x, b.y) * 0.35) - (getHabitatScore(entity.type, world, a.x, a.y) + getSocialScore(entity, sameSpecies, a.x, a.y) * 0.35));
+    .sort((a, b) => (getHabitatScore(entity.type, world, b.x, b.y) + getSocialScore(entity, sameSpecies, b.x, b.y) * 0.35 + (migrate ? (manhattan(entity.tileX, entity.tileY, migrate.x, migrate.y) - manhattan(b.x, b.y, migrate.x, migrate.y)) * 0.08 : 0)) - (getHabitatScore(entity.type, world, a.x, a.y) + getSocialScore(entity, sameSpecies, a.x, a.y) * 0.35 + (migrate ? (manhattan(entity.tileX, entity.tileY, migrate.x, migrate.y) - manhattan(a.x, a.y, migrate.x, migrate.y)) * 0.08 : 0)));
   if (dirs.length) {
     const pick = (dirs.length > 1 && Math.random() < 0.2) ? dirs[1] : dirs[0];
     beginMove(entity, pick.x, pick.y);
@@ -637,6 +651,53 @@ function findNearestFood(world, blooms, x, y, radius) {
   return best;
 }
 
+function getLocalFoodScore(world, blooms, x, y, radius = 4) {
+  let score = 0;
+  const minX = Math.max(0, x - radius), maxX = Math.min(world.width - 1, x + radius);
+  const minY = Math.max(0, y - radius), maxY = Math.min(world.height - 1, y + radius);
+  for (let ty = minY; ty <= maxY; ty++) for (let tx = minX; tx <= maxX; tx++) {
+    if (isTileInBloom(tx, ty, blooms)) { score += 2; continue; }
+    if (world.tiles[ty][tx] === TILE_TYPES.GRASS) score += 1;
+  }
+  return score;
+}
+
+function findBetterFoodArea(world, blooms, x, y, minDist = 5) {
+  let best = null, bestScore = -Infinity;
+  for (let ty = 0; ty < world.height; ty++) for (let tx = 0; tx < world.width; tx++) {
+    if (!isWalkable(world, tx, ty)) continue;
+    if (!isTileInBloom(tx, ty, blooms) && world.tiles[ty][tx] !== TILE_TYPES.GRASS) continue;
+    const d = manhattan(x, y, tx, ty);
+    if (d < minDist) continue;
+    const local = getLocalFoodScore(world, blooms, tx, ty, 2);
+    const score = local * 4 - d * 0.08;
+    if (score > bestScore) { bestScore = score; best = { x: tx, y: ty, score: local }; }
+  }
+  return best;
+}
+
+function getRabbitMigrationTarget(rabbit, sim) {
+  const localScore = getLocalFoodScore(sim.world, sim.blooms, rabbit.tileX, rabbit.tileY, 4);
+  const memory = getMemory(rabbit, 'migrate');
+  if (memory) {
+    if (localScore >= 4 || manhattan(rabbit.tileX, rabbit.tileY, memory.x, memory.y) <= 1) {
+      clearMemoryIfMatches(rabbit, 'migrate', memory.x, memory.y);
+    } else {
+      return memory;
+    }
+  }
+  if (rabbit.hunger < RABBIT_CONFIG.hungerThreshold && rabbit.energy > 45) return null;
+  if (localScore > 2) return null;
+  const target = findBetterFoodArea(sim.world, sim.blooms, rabbit.tileX, rabbit.tileY);
+  if (!target) return null;
+  rememberLocation(rabbit, 'migrate', target.x, target.y, 30);
+  if (!sim._lastMigrationEvent || sim.time - sim._lastMigrationEvent > 12) {
+    sim._lastMigrationEvent = sim.time;
+    addEvent(sim, 'info', `Rabbits near ${rabbit.tileX},${rabbit.tileY} are migrating toward better forage.`);
+  }
+  return getMemory(rabbit, 'migrate');
+}
+
 function findNearestWolf(wolves, x, y, radius) {
   let best = null, bestD = Infinity;
   for (const w of wolves) {
@@ -711,7 +772,7 @@ function handleWolfReproduction(sim) {
 }
 
 function canRabbitReproduce(r) {
-  return r.alive && r.age >= RABBIT_CONFIG.reproduceMinAge && r.energy >= RABBIT_CONFIG.reproduceMinEnergy && r.hunger <= RABBIT_CONFIG.reproduceMaxHunger && r.reproductionCooldown <= 0 && r.state !== 'eating' && r.state !== 'fleeing';
+  return r.alive && r.age >= RABBIT_CONFIG.reproduceMinAge && r.energy >= RABBIT_CONFIG.reproduceMinEnergy && r.hunger <= RABBIT_CONFIG.reproduceMaxHunger && r.reproductionCooldown <= 0 && r.state !== 'eating' && r.state !== 'fleeing' && r.state !== 'migrating';
 }
 function canWolfReproduce(w) {
   return w.alive && w.age >= WOLF_CONFIG.reproduceMinAge && w.energy >= WOLF_CONFIG.reproduceMinEnergy && w.hunger <= WOLF_CONFIG.reproduceMaxHunger && w.reproductionCooldown <= 0 && (w.state === 'wandering' || w.state === 'searching' || w.state === 'resting');
@@ -1315,7 +1376,7 @@ function serializeEntity(e) {
 }
 function safeEntityFields(r) {
   const m = r.memory && typeof r.memory === 'object' ? r.memory : null;
-  const memory = m && (m.kind === 'food' || m.kind === 'danger') && Number(m.ttl) > 0 ? { kind: m.kind, x: Math.round(Number(m.x)||0), y: Math.round(Number(m.y)||0), ttl: Math.max(0, Number(m.ttl)||0) } : null;
+  const memory = m && (m.kind === 'food' || m.kind === 'danger' || m.kind === 'migrate') && Number(m.ttl) > 0 ? { kind: m.kind, x: Math.round(Number(m.x)||0), y: Math.round(Number(m.y)||0), ttl: Math.max(0, Number(m.ttl)||0) } : null;
   return {
     energy: Number(r.energy), hunger: Number(r.hunger), age: Number(r.age),
     reproductionCooldown: Number(r.reproductionCooldown)||0, state: typeof r.state==='string'?r.state:'wandering',
@@ -1333,7 +1394,7 @@ function clampInt(v,min,max){ v = Math.round(Number(v)); if(!Number.isFinite(v))
 
 function speedForRabbit(r) { return r.moveSpeed + (isRabbitFleeing(r) ? RABBIT_CONFIG.fleeSpeedBonus : 0); }
 function speedForWolf(w) { return w.moveSpeed + ((w.state === 'chasing' || w.state === 'hunting') ? WOLF_CONFIG.chaseSpeedBonus : 0); }
-function isRabbitFleeing(r) { return r.state === 'fleeing'; }
+function isRabbitFleeing(r) { return r.state === 'fleeing' || r.state === 'migrating'; }
 
 function cardinalFrom(x, y) { return [ { x: x + 1, y }, { x: x - 1, y }, { x, y: y + 1 }, { x, y: y - 1 } ]; }
 function directionFrom(fx, fy, tx, ty) { if (tx > fx) return 'right'; if (tx < fx) return 'left'; if (ty > fy) return 'down'; return 'up'; }
@@ -1344,3 +1405,4 @@ function entityDistance(a, b) { const pa = getEntityRenderPos(a), pb = getEntity
 function rand(min, max) { return Math.random() * (max - min) + min; }
 function randInt(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
 function shuffle(arr) { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; }
+function hash(x, y) { let h = x * 374761393 + y * 668265263; h = (h ^ (h >> 13)) * 1274126177; return Math.abs(h ^ (h >> 16)); }

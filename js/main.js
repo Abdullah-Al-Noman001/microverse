@@ -550,7 +550,8 @@ function updateInspectors() {
   insp.state.textContent = creature.state;
   insp.habitat.textContent = getHabitatPreferenceLabel(creature.type);
   const mem = creature.memory && Number(creature.memory.ttl) > 0 ? creature.memory : null;
-  insp.memory.textContent = mem ? `${mem.kind === 'danger' ? 'Danger' : 'Food'} @ ${mem.x},${mem.y}` : 'None';
+  const memLabel = mem ? (mem.kind === 'danger' ? 'Danger' : mem.kind === 'migrate' ? 'Migrate' : 'Food') : null;
+  insp.memory.textContent = mem ? `${memLabel} @ ${mem.x},${mem.y}` : 'None';
   if (creature.type === 'wolf') {
     insp.huntsRow.classList.remove('hidden'); insp.hunts.textContent = String(creature.successfulHunts); insp.status.textContent = getWolfStatus(creature);
   } else {

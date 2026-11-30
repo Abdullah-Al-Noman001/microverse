@@ -166,7 +166,7 @@ export function getWolfStatus(wolf) {
 
 function sanitizeMemory(memory) {
   if (!memory || typeof memory !== 'object') return null;
-  const kind = memory.kind === 'food' || memory.kind === 'danger' ? memory.kind : null;
+  const kind = memory.kind === 'food' || memory.kind === 'danger' || memory.kind === 'migrate' ? memory.kind : null;
   const x = Math.round(Number(memory.x));
   const y = Math.round(Number(memory.y));
   const ttl = Number(memory.ttl);
